@@ -1,0 +1,8 @@
+# Commit and branch checks shared with CI (lt-workflow-library, PHA-397).
+# Install once: pre-commit install --hook-type pre-commit --hook-type commit-msg
+repos:
+  - repo: https://github.com/phazeight/lt-workflow-library
+    rev: v0.5.1
+    hooks:
+      - id: commit-conventions
+      - id: check-branch-name
