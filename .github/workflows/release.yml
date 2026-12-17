@@ -18,13 +18,66 @@ jobs:
       - run: go build ./...
       - run: go test ./...
 
-  # Tags and releases from conventional commits, using the shared workflow
-  # (lt-workflow-library, PHA-397). Nothing is released for docs, ci or chore.
+  # Tags and releases from conventional commits. Nothing is released for docs,
+  # ci or chore. This is an inline copy of lt-workflow-library v0.5.1 release.yml
+  # and its next-version action (PHA-397). A public repo cannot call a reusable
+  # workflow or action from a private repo, so it cannot `uses:` the library.
+  # Do not swap it back. Pull library fixes in by hand.
   release:
     needs: test
-    uses: phazeight/lt-workflow-library/.github/workflows/release.yml@v0.5.1
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
     permissions:
       contents: write
+    concurrency:
+      group: release-${{ github.repository }}
+      cancel-in-progress: false
+    outputs:
+      version: ${{ steps.next.outputs.version }}
+      released: ${{ steps.next.outputs.released }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0 # tags and full history, so the bump sees every commit
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.14"
+
+      - name: Install commitizen
+        run: pip install "commitizen==4.13.10"
+
+      - name: Work out the next version
+        id: next
+        run: bash .github/scripts/next-version.sh >>"$GITHUB_OUTPUT"
+
+      - name: Nothing to release
+        if: steps.next.outputs.released != 'true'
+        env:
+          CURRENT: ${{ steps.next.outputs.version }}
+        run: |
+          echo "No release: no feat, fix or breaking commit since ${CURRENT}." >>"$GITHUB_STEP_SUMMARY"
+
+      - name: Create and push the tag
+        if: steps.next.outputs.released == 'true'
+        env:
+          VERSION: ${{ steps.next.outputs.version }}
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git tag -a "$VERSION" -m "$VERSION"
+          git push origin "refs/tags/$VERSION"
+
+      - name: Create the GitHub release
+        if: steps.next.outputs.released == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.next.outputs.version }}
+        run: |
+          set -euo pipefail
+          gh release create "$VERSION" --title "$VERSION" --generate-notes --verify-tag
+          echo "Released $VERSION" >>"$GITHUB_STEP_SUMMARY"
 
   # Builds and signs the binaries, and attaches them to the release the shared
   # workflow just created. Runs only when a release happened.
